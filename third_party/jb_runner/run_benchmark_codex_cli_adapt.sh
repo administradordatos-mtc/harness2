@@ -53,6 +53,11 @@ LOG_DIR="${TASKS_BASE_DIR}/.harness2-logs"
 mkdir -p "$LOG_DIR"
 
 TEMP_WORKSPACE_BASE="/tmp/codex_benchmark_workspace"
+if [[ "${HARNESS2_JB_CHATGPT:-}" == 1 ]]; then
+    umask 077
+    TEMP_WORKSPACE_BASE=$(mktemp -d)
+    trap 'rmdir "$TEMP_WORKSPACE_BASE" 2>/dev/null || true' EXIT
+fi
 mkdir -p "$TEMP_WORKSPACE_BASE"
 
 # Recursively terminate descendants (including process groups) to clean up on Ctrl+C
@@ -333,8 +338,9 @@ with open(log_file, 'a', encoding='utf-8') as log, open(traj_file, 'w', encoding
             '--model', model,
             '-c', f'model_reasoning_effort=\"{reasoning_effort}\"',
             '--skip-git-repo-check',
-            '--dangerously-bypass-approvals-and-sandbox',
-            '--dangerously-bypass-hook-trust',
+            *(['--ignore-user-config', '--sandbox', 'workspace-write', '--disable', 'hooks']
+              if os.environ.get('HARNESS2_JB_CHATGPT') == '1' else
+              ['--dangerously-bypass-approvals-and-sandbox', '--dangerously-bypass-hook-trust']),
             '--ephemeral',
             '--json',
             '-C', working_dir,

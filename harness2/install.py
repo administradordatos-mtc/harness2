@@ -190,7 +190,7 @@ def workbuddy_models(*, dry_run=False):
             path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
 
-def codex(*, dry_run=False):
+def codex(*, dry_run=False, native=False):
     root = config.DEPENDENCIES / "codex"
     run(
         ["npm", "install", "--prefix", root, f"@openai/codex@{config.CODEX_VERSION}"],
@@ -210,7 +210,8 @@ def codex(*, dry_run=False):
         if binary.is_symlink():
             binary.unlink()
         binary.symlink_to("bin/codex")
-    configure_codex(dry_run=dry_run)
+    if not native:
+        configure_codex(dry_run=dry_run)
 
 
 def _share_with_containers(root: Path) -> None:

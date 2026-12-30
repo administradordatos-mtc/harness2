@@ -26,6 +26,7 @@ import json
 import os
 import shutil
 import socket
+import subprocess
 import tempfile
 from pathlib import Path
 from typing import Mapping
@@ -106,12 +107,56 @@ CODEX_SURFACE = SurfaceSpec(
 CODEX_ROOT_ENTRIES = ("AGENTS.md", ".agents", "scripts", ".codex")
 
 
+def chatgpt_env(source):
+    # Let Codex own its normal login. Never load tokens or inherit provider overrides.
+    return {k: source[k] for k in ("HOME", "PATH", "LANG", "TMPDIR") if k in source}
+
+
+def check_login(status):
+    if "Logged in using ChatGPT" not in status.splitlines():
+        raise RuntimeError("Run dependencies/codex/dist/codex login --device-auth first")
+
+
+def native_preflight():
+    binary = Path(config.CODEX_DIST) / "codex"
+    with tempfile.TemporaryDirectory() as wd:
+        r = subprocess.run([binary, "login", "status"], cwd=wd, capture_output=True,
+                           env=chatgpt_env(os.environ), text=True, timeout=20)
+        check_login(r.stdout + r.stderr if r.returncode == 0 else "")
+    return binary
+
+
+def parse_choice(text, choices):
+    choice = text.strip()
+    if choice not in choices:
+        raise ValueError("Codex did not select a valid candidate")
+    return choice
+
+
+def select_native(ledger, candidates):
+    binary = native_preflight()
+    prompt = ("Sum the signed amounts in the ledger. Choose the candidate with the correct "
+              "total. If tied choose the first correct one. Output ONLY the candidate ID, "
+              "without markdown. No tools.\n" + json.dumps(dict(ledger=ledger, choices=candidates)))
+    with tempfile.TemporaryDirectory() as wd:
+        output = Path(wd) / "response.txt"
+        cmd = [binary, "exec", "--ignore-user-config", "--ignore-rules", "--ephemeral",
+               "--skip-git-repo-check", "--sandbox", "read-only", "--disable", "hooks",
+               "--disable", "shell_tool", "--disable", "unified_exec", "-o", output, "-"]
+        result = subprocess.run(cmd, input=prompt, cwd=wd, env=chatgpt_env(os.environ),
+                                capture_output=True, text=True, timeout=120)
+        if result.returncode or not output.is_file():
+            raise RuntimeError("Codex selection failed; check login and usage limits")
+        return parse_choice(output.read_text(), candidates)
+
+
 class CodexSubstrate:
     """codex-cli behind the one Substrate interface."""
 
     name = "cx"
 
-    def __init__(self, launcher: Launcher | None = None):
+    def __init__(self, launcher: Launcher | None = None, *, native=False):
+        self.native = native
         self._launcher = launcher
 
     def surface(self) -> SurfaceSpec:
@@ -206,6 +251,11 @@ class CodexSubstrate:
 
     def preflight(self, *, require_dist: bool = False, require_bridge: bool = False) -> None:
         """Check the CLI and Responses endpoint, including container configuration."""
+        if self.native:
+            if require_bridge:
+                raise RuntimeError("Native ChatGPT login is local only")
+            native_preflight()
+            return
         from urllib.parse import urlparse
 
         config.require("HARNESS2_CODEX_BASE_URL", needed_by="Codex Responses endpoint")

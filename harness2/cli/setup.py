@@ -105,7 +105,8 @@ def main(argv=None):
                     dry_run=dry,
                 )
         if args.substrate == "cx":
-            install.codex(dry_run=dry)
+            native = args.benchmark == "jb" and config.env("HARNESS2_JB_CHATGPT") == "1"
+            install.codex(dry_run=dry, native=native)
     except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as exc:
         p.exit(1, f"setup failed: {exc}\n")
     print(

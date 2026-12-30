@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$(realpath "$0")")"
+umask 077
+mkdir -p runs
+exec .venv/bin/harness2-demo --chatgpt --mode parallel --k 2 --output "$(mktemp -d runs/oauth-XXXXXXXX)"

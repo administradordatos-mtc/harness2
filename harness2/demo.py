@@ -125,7 +125,15 @@ class DemoProposer(Proposer):
     def call(self, mission, context_dir, label, **kwargs) -> Reply:
         context = Path(context_dir)
         workspace = None
-        if label.startswith("select."):
+        if label.startswith("select.") and getattr(self, "native", False):
+            from .substrate.codex import select_native
+
+            choices = {file.stem: file.read_text()
+                       for file in sorted((context / "candidates").glob("*.md"))}
+            chosen = select_native((context / "source/ledger.csv").read_text(), choices)
+            print(f"[ChatGPT] {label}: {chosen}", flush=True)
+            text = f"<why>Codex selected the signed total.</why>\n```choice\n{chosen}\n```"
+        elif label.startswith("select."):
             with (context / "source/ledger.csv").open() as source:
                 expected = sum(
                     (Decimal(row["amount"]) for row in csv.DictReader(source)), Decimal(0)

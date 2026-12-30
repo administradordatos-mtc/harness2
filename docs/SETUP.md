@@ -109,6 +109,33 @@ These checks do not test model availability. Access to an executor, improver, or
 judge model is tested when that model is first called. Refinement and judging
 return a nonzero exit status when incomplete.
 
+## Native ChatGPT login (optional, local)
+
+Install the project in `.venv` as above. To stage the pinned Codex binary alone:
+
+```bash
+.venv/bin/python -c 'from harness2 import install; install.codex(native=True)'
+dependencies/codex/dist/codex login --device-auth
+dependencies/codex/dist/codex login status
+./h2-chatgpt
+```
+
+This sends the demo ledgers and candidate answers to Codex using its own ChatGPT
+login and default model. It consumes account quota. Only the selector uses AI;
+script edits and ledger executions remain local. Use a fresh output directory;
+never point the demo at untrusted scripts. For the original offline demo use
+`harness2-demo` without `--chatgpt` and without reusing previous output.
+
+For the JobBench executor only, export `HARNESS2_JB_CHATGPT=1` and set
+`HARNESS2_CODEX_MODEL` to a model available to your login before setup, check
+and run (`--substrate cx`). This skips the custom endpoint and key for Codex.
+OpenCode, the dataset, improver and judge still need separate setup. LAB and
+WorkBuddy are unchanged. Use a dedicated unprivileged account and isolated host
+for benchmark data: workspace-write limits writes, not all reads. Native mode
+disables hooks and ignores user configuration; results are not directly
+comparable to the unrestricted reference executor. Never mount your auth file
+into a benchmark container. Unset the flag to return to the API workflow.
+
 ## Codex executor
 
 The Codex executor connects to a Responses API endpoint. For Gemini on Vertex

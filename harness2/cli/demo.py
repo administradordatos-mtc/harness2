@@ -29,12 +29,15 @@ def main(argv=None) -> int:
     parser.add_argument("--output", type=Path, default=Path("runs/demo"))
     parser.add_argument("--k", type=int, default=2)
     parser.add_argument("--mode", choices=("parallel", "sequential", "both"), default="both")
+    parser.add_argument("--chatgpt", action="store_true",
+                        help="Send demo ledgers and candidates to Codex for selection")
     args = parser.parse_args(argv)
     if args.k < 1:
         parser.error("--k must be positive")
     root = args.output.expanduser().resolve()
     adapter = DemoAdapter(root)
     proposer = DemoProposer(adapter.spec.channels["proposer"])
+    proposer.native = args.chatgpt
     modes = ("agg", "seq") if args.mode == "both" else (mode_token(args.mode),)
     result = run_domain(
         "accounting",
@@ -48,6 +51,10 @@ def main(argv=None) -> int:
     )
     result["execution_count"] = adapter.execution_count
     result["editor_calls"] = len(proposer._calls)
+    if args.chatgpt:
+        result["chatgpt_choices"] = [r.text for r in proposer._calls if r.label.startswith("select.")]
+        if not result["chatgpt_choices"]:
+            raise RuntimeError("No ChatGPT selections; use a new output directory and parallel mode")
     report = root / "demo.json"
     report.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(f"Local demo: {result['done']} tasks completed; {result['failed']} failed. {report}")

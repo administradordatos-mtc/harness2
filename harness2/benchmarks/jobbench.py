@@ -39,7 +39,7 @@ from ..core import tree as HT
 from ..core.spec import BenchPrompts, BenchSpec, resolve_channel_model
 from ..install import codex_config_error
 from ..substrate.base import Install, RunRequest
-from ..substrate.codex import CodexSubstrate
+from ..substrate.codex import CodexSubstrate, chatgpt_env
 from ..substrate.opencode import OUTPUT_TOKEN_MAX, OpencodeSubstrate
 from .tasks import discover, select
 
@@ -641,7 +641,7 @@ class JobBenchAdapter:
         self.substrate = (
             OpencodeSubstrate(launcher=launcher)
             if substrate == "oc"
-            else CodexSubstrate(launcher=launcher)
+            else CodexSubstrate(launcher=launcher, native=config.env("HARNESS2_JB_CHATGPT") == "1")
         )
         self.timeout = int(timeout or _DEFAULT_TIMEOUT[substrate])
         self.store = Path(store_root) if store_root else config.RUNS / "jb" / "dataset"
@@ -816,11 +816,15 @@ class JobBenchAdapter:
     def _launch_codex(self, req: RunRequest, install: Install) -> list[Path]:
         task_id, label, t = self._launch_common(req)
         self.substrate.preflight()
-        codex_home = config.CODEX_HOME_DIR
-        stale = codex_config_error()
-        if stale is not None:
-            raise RuntimeError(stale)
-        env = self.substrate.exec_env(os.environ, codex_home=codex_home)
+        if self.substrate.native:
+            env = chatgpt_env(os.environ)
+            env["HARNESS2_JB_CHATGPT"] = "1"
+        else:
+            stale = codex_config_error()
+            if stale is not None:
+                raise RuntimeError(stale)
+            env = self.substrate.exec_env(os.environ, codex_home=config.CODEX_HOME_DIR)
+            env["VERTEX_PROXY_KEY"] = config.VERTEX_PROXY_KEY
         env.update(
             {
                 "HARNESS2_CODEX_BIN": str(Path(config.CODEX_DIST) / "codex"),
@@ -831,7 +835,6 @@ class JobBenchAdapter:
                 "BENCHMARK_MODELS": config.SOLVER_MODEL_CX,
                 "MAX_CONCURRENT_PER_MODEL": "1",
                 "TIMEOUT_PER_TASK": str(t),
-                "VERTEX_PROXY_KEY": config.VERTEX_PROXY_KEY,
             }
         )
         self._run_runner(CX_RUNNER, env, wall=t + 600, label=label)
@@ -978,7 +981,7 @@ class JobBenchAdapter:
             raise RuntimeError(
                 f"upstream JobBench judge missing at {judge_py}; run scripts/setup_benchmark.py jb"
             )
-        if self.substrate.name == "cx":
+        if self.substrate.name == "cx" and not self.substrate.native:
             config.require("HARNESS2_CODEX_API_KEY", needed_by="JB codex cells")
             # The rollout reads the endpoint from CODEX_HOME/config.toml, not from the
             # environment the substrate preflight just probed; refuse to report ready
